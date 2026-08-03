@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Каталог файлов — статистика цифр</title>
+  <style>
+    :root {
+      --bg: #0f1420; --panel: #182034; --border: #2a3550; --text: #e6ebf5;
+      --muted: #93a1c0; --accent: #5b8cff; --accent2: #38d39f; --warn: #f0b04a;
+      --err: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font: 14px/1.5 -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    header {
+      padding: 18px 24px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+    }
+    header h1 { font-size: 18px; margin: 0; }
+    header .cid { color: var(--muted); font-size: 12px; }
+    main { padding: 20px 24px; max-width: 1100px; margin: 0 auto; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px; margin-bottom: 20px;
+    }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    button {
+      font: inherit; padding: 9px 16px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--border); background: #223052; color: var(--text);
+      transition: filter .15s;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.2); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #0b1020; font-weight: 600; }
+    button.go { background: var(--accent2); border-color: var(--accent2); color: #06251b; font-weight: 600; }
+    .status { margin-top: 14px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .badge {
+      padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600;
+      background: #223052; color: var(--muted);
+    }
+    .badge.running { background: #1d3a5f; color: #8bc0ff; }
+    .badge.rate_limited { background: #3d3016; color: var(--warn); }
+    .badge.done { background: #143a2c; color: var(--accent2); }
+    .badge.error { background: #3d1a1a; color: var(--err); }
+    .count { font-size: 26px; font-weight: 700; }
+    .muted { color: var(--muted); }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--border); }
+    th:first-child, td:first-child { text-align: left; }
+    thead th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+    .scroll { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .bars { display: grid; grid-template-columns: 24px 1fr 90px; gap: 6px 10px; align-items: center; margin-top: 6px; }
+    .bars .lbl { font-weight: 600; text-align: center; }
+    .bar-track { background: #0e1626; border-radius: 5px; height: 20px; overflow: hidden; }
+    .bar-fill { background: linear-gradient(90deg, var(--accent), var(--accent2)); height: 100%; }
+    .bars .val { text-align: right; color: var(--muted); }
+    .files-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px; }
+    .file-list { max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+    .file-list label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-family: ui-monospace, monospace; font-size: 12px; }
+    .hidden { display: none; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Каталог файлов — статистика цифр</h1>
+    <span class="cid" id="cid"></span>
+  </header>
+  <main>
+    <div class="panel">
+      <div class="row">
+        <button class="primary" id="btnStart">▶ Скачать каталог</button>
+        <button id="btnStop" disabled>■ Стоп</button>
+        <button id="btnRefresh">⟳ Обновить список</button>
+      </div>
+      <div class="status">
+        <span class="badge" id="badge">—</span>
+        <span><span class="count" id="count">0</span> <span class="muted">файлов скачано</span></span>
+        <span class="muted" id="msg"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="files-head">
+        <h2>Файлы для анализа</h2>
+        <div class="row">
+          <button id="btnAll">Выбрать все</button>
+          <button id="btnNone">Снять выбор</button>
+          <button class="go" id="btnStats">Посчитать статистику</button>
+        </div>
+      </div>
+      <div class="file-list" id="fileList"><span class="muted">Список пуст — скачайте каталог.</span></div>
+    </div>
+
+    <div class="panel hidden" id="results">
+      <h2>Общая статистика <span class="muted" id="resMeta"></span></h2>
+      <div class="bars" id="overallBars"></div>
+      <div style="height: 20px"></div>
+      <h2>Статистика по файлам</h2>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Файл</th>
+              <th>0</th><th>1</th><th>2</th><th>3</th><th>4</th>
+              <th>5</th><th>6</th><th>7</th><th>8</th><th>9</th>
+              <th>Всего</th>
+            </tr>
+          </thead>
+          <tbody id="perFileBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const DIGITS = ['0','1','2','3','4','5','6','7','8','9'];
+    let poller = null;
+
+    async function api(path, opts) {
+      const r = await fetch(path, opts);
+      if (!r.ok) throw new Error(await r.text());
+      return r.json();
+    }
+
+    function renderStatus(s) {
+      const badge = $('badge');
+      badge.textContent = ({
+        idle: 'ожидание', running: 'скачивание…', rate_limited: 'пауза (rate limit)',
+        done: 'готово', error: 'ошибка', stopped: 'остановлено',
+      })[s.status] || s.status;
+      badge.className = 'badge ' + s.status;
+      $('count').textContent = s.downloaded;
+      $('msg').textContent = s.message || '';
+      $('btnStop').disabled = !s.running;
+      $('btnStart').disabled = s.running;
+      if (s.candidate_id) $('cid').textContent = 'candidate: ' + s.candidate_id;
+    }
+
+    async function poll() {
+      try {
+        const s = await api('/crawl/status');
+        renderStatus(s);
+        if (!s.running) {
+          clearInterval(poller); poller = null;
+          await loadFiles();
+        }
+      } catch (e) { /* ignore transient */ }
+    }
+
+    async function start() {
+      const s = await api('/crawl/start', { method: 'POST' });
+      renderStatus(s);
+      if (!poller) poller = setInterval(poll, 1000);
+    }
+
+    async function stop() { await api('/crawl/stop', { method: 'POST' }); }
+
+    async function loadFiles() {
+      const { files } = await api('/files');
+      const list = $('fileList');
+      if (!files.length) {
+        list.innerHTML = '<span class="muted">Список пуст — скачайте каталог.</span>';
+        return;
+      }
+      list.innerHTML = files.map(f =>
+        `<label><input type="checkbox" class="fchk" value="${f.name}" checked>${f.name}</label>`
+      ).join('');
+    }
+
+    function selectedNames() {
+      return [...document.querySelectorAll('.fchk:checked')].map(c => c.value);
+    }
+
+    function renderOverall(overall, total) {
+      const max = Math.max(1, ...DIGITS.map(d => overall[d] || 0));
+      $('overallBars').innerHTML = DIGITS.map(d => {
+        const v = overall[d] || 0;
+        const pct = total ? (v / total * 100).toFixed(1) : '0.0';
+        const w = (v / max * 100).toFixed(1);
+        return `<div class="lbl">${d}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
+          <div class="val">${v.toLocaleString('ru')} · ${pct}%</div>`;
+      }).join('');
+    }
+
+    function renderPerFile(perFile) {
+      $('perFileBody').innerHTML = perFile.map(f =>
+        `<tr><td>${f.name}</td>` +
+        DIGITS.map(d => `<td>${f.counts[d] || 0}</td>`).join('') +
+        `<td>${f.total}</td></tr>`
+      ).join('');
+    }
+
+    async function computeStats() {
+      const names = selectedNames();
+      if (!names.length) { alert('Не выбрано ни одного файла.'); return; }
+      const data = await api('/stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names }),
+      });
+      $('resMeta').textContent =
+        `— ${data.file_count} файлов, всего цифр: ${data.overall_total.toLocaleString('ru')}`;
+      renderOverall(data.overall, data.overall_total);
+      renderPerFile(data.per_file);
+      $('results').classList.remove('hidden');
+    }
+
+    $('btnStart').onclick = start;
+    $('btnStop').onclick = stop;
+    $('btnRefresh').onclick = loadFiles;
+    $('btnStats').onclick = computeStats;
+    $('btnAll').onclick = () => document.querySelectorAll('.fchk').forEach(c => c.checked = true);
+    $('btnNone').onclick = () => document.querySelectorAll('.fchk').forEach(c => c.checked = false);
+
+    // инициализация при загрузке страницы
+    poll();
+    loadFiles();
+  </script>
+</body>
+</html>
